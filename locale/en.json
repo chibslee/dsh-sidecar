@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Ask and documents",
+    "description": "Two tabs in the right sidebar for one Session. Ask and mark: select any passage of the conversation and a small bar appears with Mark (标记) and Ask (追问); Mark stores the passage and lets you attach a note, Ask answers in a separate side session so the main session log gains no event and its context is untouched. Documents: scans this Session's own log and lists every file it wrote (write / edit / str_replace_editor, native or bridged out of run_code) plus what it presented, with the turns and the write count per file, filterable by document or code; clicking a row opens that file in the sidebar preview. The document index only knows what the tools reported, so files written through shell redirection (cat > f, tee) are not listed. Open either tab from the ❖ 追问 / ▤ 文档 buttons in the session header. Marks and threads stay on this machine under the DSH home directory, in sidecar/sessions; turning the plugin off removes the selection bar, the header buttons and both tabs, while saved marks remain on disk.",
+    "detail": "docs/DETAIL.md"
+  }
+}

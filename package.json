@@ -1,0 +1,38 @@
+{
+  "name": "dsh-sidecar",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Two right-sidebar tabs for one DSH session: ask a side question about any selected passage, and see every document the session produced.",
+  "license": "MIT",
+  "author": "chibslee",
+  "repository": { "type": "git", "url": "git+https://github.com/chibslee/dsh-sidecar.git" },
+  "bugs": { "url": "https://github.com/chibslee/dsh-sidecar/issues" },
+  "homepage": "https://github.com/chibslee/dsh-sidecar#readme",
+  "engines": { "node": ">=20" },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}
