@@ -156,6 +156,7 @@ window.__ModuleLoader__.load({
       const [marks, setMarks] = useState(() => marksOf(sessionId))
       const [error, setError] = useState('')
       const [liveText, setLiveText] = useState({})
+      const [liveThinking, setLiveThinking] = useState({})
 
       const refresh = useCallback(async () => {
         if (!sessionId) return
@@ -214,17 +215,28 @@ window.__ModuleLoader__.load({
         const ids = runningKey.split(',')
         const sources = []
         const buffers = new Map()
+        const thinkBuffers = new Map()
         let timer = null
         const flush = () => {
           timer = null
-          if (buffers.size === 0) return
-          const batch = new Map(buffers)
-          buffers.clear()
-          setLiveText(previous => {
-            const next = { ...previous }
-            for (const [id, text] of batch) next[id] = (next[id] || '') + text
-            return next
-          })
+          if (buffers.size > 0) {
+            const batch = new Map(buffers)
+            buffers.clear()
+            setLiveText(previous => {
+              const next = { ...previous }
+              for (const [id, text] of batch) next[id] = (next[id] || '') + text
+              return next
+            })
+          }
+          if (thinkBuffers.size > 0) {
+            const batch = new Map(thinkBuffers)
+            thinkBuffers.clear()
+            setLiveThinking(previous => {
+              const next = { ...previous }
+              for (const [id, text] of batch) next[id] = (next[id] || '') + text
+              return next
+            })
+          }
         }
         const schedule = () => {
           if (timer === null) timer = window.setTimeout(flush, 60)
@@ -244,6 +256,7 @@ window.__ModuleLoader__.load({
             try {
               const data = JSON.parse(event.data)
               setLiveText(previous => ({ ...previous, [id]: typeof data.text === 'string' ? data.text : '' }))
+              setLiveThinking(previous => ({ ...previous, [id]: typeof data.thinking === 'string' ? data.thinking : '' }))
             } catch {
               // Ignore a malformed frame; polling still covers the answer.
             }
@@ -253,6 +266,16 @@ window.__ModuleLoader__.load({
               const data = JSON.parse(event.data)
               if (typeof data.text !== 'string' || data.text === '') return
               buffers.set(id, (buffers.get(id) || '') + data.text)
+              schedule()
+            } catch {
+              // Same as above.
+            }
+          })
+          source.addEventListener('thinking', event => {
+            try {
+              const data = JSON.parse(event.data)
+              if (typeof data.text !== 'string' || data.text === '') return
+              thinkBuffers.set(id, (thinkBuffers.get(id) || '') + data.text)
               schedule()
             } catch {
               // Same as above.
@@ -274,7 +297,7 @@ window.__ModuleLoader__.load({
         }
       }, [sessionId, runningKey, refresh])
 
-      return { marks, error, refresh, liveText }
+      return { marks, error, refresh, liveText, liveThinking }
     }
 
     /** Read the context around the live selection; the gesture itself hands over text only. */
@@ -599,6 +622,12 @@ window.__ModuleLoader__.load({
 .dsf-turn-user .dsf-turn-text { opacity: 1; color: var(--dsw-alias-text-l1, inherit); }
 .dsf-turn:not(.dsf-turn-user) { padding: 1px 0 1px 9px; border-left: 2px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3)); }
 .dsf-turn:not(.dsf-turn-user) .dsf-turn-role { color: var(--dsw-alias-text-success, #4caf7d); opacity: 1; font-weight: 600; }
+.dsf-thinking { margin: 0 0 8px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.24)); border-radius: 7px; background: var(--dsw-alias-bg-l1, rgba(127,127,127,.06)); overflow: hidden; }
+.dsf-thinking summary { list-style: none; cursor: pointer; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; padding: 5px 9px; color: var(--dsw-alias-text-brand, #4a8fd8); opacity: .9; }
+.dsf-thinking summary::-webkit-details-marker { display: none; }
+.dsf-thinking summary::before { content: '▸ '; }
+.dsf-thinking[open] summary::before { content: '▾ '; }
+.dsf-thinking-body { white-space: pre-wrap; word-break: break-word; line-height: 1.6; font-size: 11.5px; padding: 0 9px 8px; opacity: .72; max-height: 360px; overflow-y: auto; }
 .dsf-live-status { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--dsw-alias-text-success, #4caf7d); margin-bottom: 6px; }
 .dsf-live-status .dsf-dot { background: var(--dsw-alias-text-success, #4caf7d); animation: dsf-pulse 1.1s ease-in-out infinite; }
 .dsf-live-anchor { height: 1px; }
@@ -1007,7 +1036,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MarkCard({ mark, liveText, onAsk, onCancel, onDelete, onJump, onSaveNote }) {
+    function MarkCard({ mark, liveText, liveThinking, onAsk, onCancel, onDelete, onJump, onSaveNote }) {
       const cardRef = useRef(null)
       const liveRef = useRef(null)
       const [expanded, setExpanded] = useState(false)
@@ -1149,6 +1178,12 @@ window.__ModuleLoader__.load({
           : null,
         running
           ? h('div', { className: 'dsf-thread' },
+              liveThinking
+                ? h('details', { className: 'dsf-thinking' },
+                    h('summary', null, '思考过程'),
+                    h('div', { className: 'dsf-thinking-body' }, liveThinking),
+                  )
+                : null,
               h('div', { className: 'dsf-live-status' },
                 h('span', { className: 'dsf-dot' }),
                 '回答中 · 实时生成',
@@ -1420,7 +1455,7 @@ window.__ModuleLoader__.load({
 
     function RailBody(props) {
       const sessionId = props.sessionId || lastSessionId
-      const { marks, error, refresh, liveText } = useMarks(sessionId)
+      const { marks, error, refresh, liveText, liveThinking } = useMarks(sessionId)
       const [toast, setToast] = useState('')
       usePainter(sessionId)
 
@@ -1499,6 +1534,7 @@ window.__ModuleLoader__.load({
                 key: mark.id,
                 mark,
                 liveText: liveText[mark.id],
+                liveThinking: liveThinking[mark.id] || '',
                 onAsk: ask,
                 onCancel: cancel,
                 onDelete: remove,

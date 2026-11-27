@@ -30,7 +30,6 @@ const STREAM_ROUTE = '/api/sidecar-stream'
 const MAX_MARKS = 500
 const MAX_THREAD = 60
 const STREAM_CAP = 32000
-const ASK_TIMEOUT_MS = 240000
 
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
 const DATA_DIR = path.join(DSH_HOME, 'sidecar', 'sessions')
@@ -494,11 +493,16 @@ async function askChild(childId, agent, prompt, onDelta) {
       dispose = agent.ctx.on('agent/assistant-stream', payload => {
         if (!payload || !payload.agent || payload.agent.id !== childId) return
         const frame = payload.frame
-        if (!frame || frame.type !== 'chunk' || !frame.chunk || frame.chunk.type !== 'text-delta') return
+        if (!frame || frame.type !== 'chunk' || !frame.chunk) return
+        const kind = frame.chunk.type
+        if (kind !== 'text-delta' && kind !== 'reasoning-delta') return
         const delta = frame.chunk.text || ''
-        text += delta
-        if (text.length > STREAM_CAP) text = text.slice(text.length - STREAM_CAP)
-        if (onDelta !== undefined) onDelta(delta)
+        if (!delta) return
+        if (kind === 'text-delta') {
+          text += delta
+          if (text.length > STREAM_CAP) text = text.slice(text.length - STREAM_CAP)
+        }
+        if (onDelta !== undefined) onDelta(kind, delta)
       })
     }
     agent.followup({
@@ -556,8 +560,6 @@ function cancelRunning(markId, reason) {
 
 async function runAsk(sessionId, markId, question, parent, ticket) {
   const key = String(sessionId)
-  const timer = setTimeout(() => ticket.cancel(`回答超过 ${Math.round(ASK_TIMEOUT_MS / 1000)} 秒，已中止`), ASK_TIMEOUT_MS)
-
   try {
     const child = await ensureChild(key, parent)
     ticket.agent = child.agent
@@ -579,15 +581,21 @@ async function runAsk(sessionId, markId, question, parent, ticket) {
     const context = await mainContext(key, { quote: mark.quote, question })
     const prompt = firstQuestion ? firstPrompt(mark, question, context) : followupPrompt(question, context)
     const entry = live.get(markId)
-    if (entry === undefined) live.set(markId, { text: '', listeners: new Set() })
+    if (entry === undefined) live.set(markId, { text: '', thinking: '', listeners: new Set() })
     else entry.text = ''
     const started = now()
-    const answer = await askChild(child.childId, child.agent, prompt, delta => {
+    const answer = await askChild(child.childId, child.agent, prompt, (kind, delta) => {
       const current = live.get(markId)
       if (current === undefined) return
-      current.text += delta
-      if (current.text.length > STREAM_CAP) current.text = current.text.slice(-STREAM_CAP)
-      emitLive(markId, { type: 'delta', data: { text: delta } })
+      if (kind === 'text-delta') {
+        current.text += delta
+        if (current.text.length > STREAM_CAP) current.text = current.text.slice(-STREAM_CAP)
+        emitLive(markId, { type: 'delta', data: { text: delta } })
+      } else {
+        current.thinking = (current.thinking || '') + delta
+        if (current.thinking.length > STREAM_CAP) current.thinking = current.thinking.slice(-STREAM_CAP)
+        emitLive(markId, { type: 'thinking', data: { text: delta } })
+      }
     })
     const fresh = await loadSession(key)
     const target = fresh.marks.find(row => row.id === markId)
@@ -636,7 +644,6 @@ async function runAsk(sessionId, markId, question, parent, ticket) {
       // The original failure is already visible through status polling.
     }
   } finally {
-    clearTimeout(timer)
     running.delete(markId)
     closeLive(markId)
   }
@@ -957,7 +964,7 @@ const endpoints = {
     running.set(markId, ticket)
     // Allocate before queueing so a stream opened right after this response
     // always finds an entry instead of racing the child-turn setup.
-    live.set(markId, { text: '', listeners: new Set() })
+    live.set(markId, { text: '', thinking: '', listeners: new Set() })
     void enqueue(sessionId, () => runAsk(sessionId, markId, question, parent, ticket))
     return { mark: withLive(mark) }
   },
@@ -1051,7 +1058,7 @@ function serveStream(request) {
         controller.close()
         return
       }
-      controller.enqueue(sseChunk('snapshot', { text: entry.text }))
+      controller.enqueue(sseChunk('snapshot', { text: entry.text, thinking: entry.thinking || '' }))
       attached = event => {
         try {
           controller.enqueue(sseChunk(event.type, event.data))
