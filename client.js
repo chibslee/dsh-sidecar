@@ -1573,18 +1573,18 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'uiConversation', 'sidebarRight', 'sidebarRightTabs'],
       apply(ctx) {
 
-        // The gesture: claim every text selection before the stock quote menu
-        // gets a chance. The registry hands the gesture to each consumer in turn
-        // and stops at the first one that calls open(), so this handler must be
-        // registered for the whole plugin lifetime and must not bail out on a
-        // transient read failure — otherwise the built-in menu wins the round.
-        ctx.effect(() => ctx.uiConversation.interactions.register({
+        // One text gesture is offered to every consumer in registration order
+        // and the first handler that calls open() wins. The registry has no
+        // priority field, and registration order follows client module load
+        // order — which differs between a full app launch and a client-only
+        // reload. Competing on that order is exactly why the stock "quote text"
+        // menu sometimes won. Owning the dispatch settles it: our handler is
+        // consulted first whatever the registration order happens to be, and the
+        // untouched registry still runs every other consumer afterwards.
+        const gesture = {
           id: KIND,
           onInteraction(request) {
-            if (request.trigger !== 'selection' || !request.hasSelection) {
-              console.info('[sidecar] gesture skipped', request.trigger, request.hasSelection)
-              return
-            }
+            if (request.trigger !== 'selection') return
             let text = null
             try {
               text = request.readText()
@@ -1601,14 +1601,56 @@ window.__ModuleLoader__.load({
                 text = null
               }
             }
-            if (text === null || text.trim().length === 0) {
-              console.warn('sidecar: selection gesture had no readable text, leaving it to the stock menu')
-              return
-            }
-            console.info('[sidecar] gesture claimed', text.trim().length)
+            if (text === null || text.trim().length === 0) return
             request.open()
           },
-        }), 'sidecar: selection gesture')
+        }
+
+        const interactions = ctx.uiConversation.interactions
+
+        ctx.effect(() => {
+          const release = interactions.register(gesture)
+          const original = interactions.dispatch
+          const claimed = function dispatch(sessionId, request) {
+            const state = { opened: false }
+            let dispatching = true
+            try {
+              gesture.onInteraction({
+                ...request,
+                sessionId,
+                open: () => {
+                  if (dispatching) state.opened = true
+                },
+                preventDefault: () => {
+                  if (dispatching) request.preventDefault()
+                },
+              })
+            } finally {
+              dispatching = false
+            }
+            if (state.opened) return gesture.id
+            return original.call(interactions, sessionId, request)
+          }
+          interactions.dispatch = claimed
+          try {
+            window.__sidecarGesture = {
+              installed: true,
+              order: () => interactions.entries().map(entry => entry.id),
+            }
+            console.info('[sidecar] selection gesture is claimed ahead of the stock menu')
+          } catch {
+            // A window without a debug handle still works; the claim stands.
+          }
+          return () => {
+            if (interactions.dispatch === claimed) interactions.dispatch = original
+            try {
+              delete window.__sidecarGesture
+            } catch {
+              // Nothing to clean up.
+            }
+            release()
+          }
+        }, 'sidecar: selection gesture')
 
         ctx.effect(() => {
           const disposers = []
