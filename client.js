@@ -569,7 +569,7 @@ window.__ModuleLoader__.load({
 .dsf-count { font-size: 11px; opacity: .62; }
 .dsf-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .dsf-empty { opacity: .58; padding: 18px 10px; line-height: 1.6; }
-.dsf-card { border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.22)); border-radius: 8px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; background: var(--dsw-alias-bg-l2, transparent); }
+.dsf-card { border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.24)); border-radius: 10px; padding: 10px 11px 9px; display: flex; flex-direction: column; gap: 7px; background: var(--dsw-alias-bg-l2, transparent); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .dsf-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; opacity: .72; }
 .dsf-badge { border-radius: 5px; padding: 0 5px; line-height: 17px; border: 1px solid currentColor; font-size: 10px; }
 .dsf-badge-note { color: var(--dsw-alias-text-brand, #4a8fd8); }
@@ -580,19 +580,25 @@ window.__ModuleLoader__.load({
 .dsf-dot-failed { background: var(--dsw-alias-text-danger, #d26a6a); }
 .dsf-dot-canceled { background: var(--dsw-alias-text-warning, #d0a24a); }
 @keyframes dsf-pulse { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
-.dsf-quote { border-left: 2px solid var(--dsw-alias-text-brand, #4a8fd8); padding: 2px 0 2px 8px; margin: 0; line-height: 1.55; white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.dsf-quote { position: relative; padding: 7px 9px; margin: 0; line-height: 1.55; white-space: pre-wrap; word-break: break-word; background: var(--dsw-alias-bg-l1, rgba(127,127,127,.08)); border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.22)); border-radius: 7px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.dsf-quote::before { content: '原文'; display: block; font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--dsw-alias-text-brand, #4a8fd8); margin-bottom: 3px; }
 .dsf-quote-open { -webkit-line-clamp: unset; display: block; }
-.dsf-note { white-space: pre-wrap; word-break: break-word; line-height: 1.55; opacity: .9; }
+.dsf-note { white-space: pre-wrap; word-break: break-word; line-height: 1.6; padding: 6px 9px; border-radius: 7px; background: rgba(208,162,74,.1); border: 1px solid rgba(208,162,74,.28); opacity: 1; }
+.dsf-note::before { content: '我的批注'; display: block; font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--dsw-alias-text-warning, #d0a24a); margin-bottom: 3px; }
 .dsf-hint { font-size: 10px; opacity: .58; line-height: 1.5; }
 .dsf-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dsf-btn { font: inherit; font-size: 11px; line-height: 20px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.35)); background: transparent; color: inherit; cursor: pointer; }
+.dsf-btn { font: inherit; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3)); background: var(--dsw-alias-bg-l1, rgba(127,127,127,.06)); color: inherit; cursor: pointer; transition: background .12s ease, border-color .12s ease; }
 .dsf-btn:hover { background: var(--dsw-alias-bg-l3, rgba(127,127,127,.14)); }
 .dsf-btn:disabled { opacity: .45; cursor: default; }
-.dsf-thread { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
-.dsf-turn { display: flex; flex-direction: column; gap: 2px; }
-.dsf-turn-role { font-size: 10px; opacity: .6; }
+.dsf-thread { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 2px; }
+.dsf-turn { display: flex; flex-direction: column; gap: 4px; }
+.dsf-turn-role { font-size: 10px; opacity: .6; letter-spacing: .04em; }
 .dsf-turn-text { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
-.dsf-turn-user .dsf-turn-text { opacity: .82; }
+.dsf-turn-user { padding: 7px 9px; border-radius: 8px 8px 8px 3px; background: var(--dsw-alias-bg-l3, rgba(127,127,127,.16)); border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.24)); border-left: 3px solid var(--dsw-alias-text-brand, #4a8fd8); align-self: flex-end; max-width: 92%; }
+.dsf-turn-user .dsf-turn-role { color: var(--dsw-alias-text-brand, #4a8fd8); opacity: 1; font-weight: 600; }
+.dsf-turn-user .dsf-turn-text { opacity: 1; color: var(--dsw-alias-text-l1, inherit); }
+.dsf-turn:not(.dsf-turn-user) { padding: 1px 0 1px 9px; border-left: 2px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3)); }
+.dsf-turn:not(.dsf-turn-user) .dsf-turn-role { color: var(--dsw-alias-text-success, #4caf7d); opacity: 1; font-weight: 600; }
 .dsf-md { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif; font-size: 12.5px; line-height: 1.72; letter-spacing: .005em; word-break: break-word; overflow-wrap: anywhere; }
 .dsf-md > * { margin: 0; }
 .dsf-md > * + * { margin-top: 7px; }
@@ -615,7 +621,7 @@ window.__ModuleLoader__.load({
 .dsf-md-table th { background: var(--dsw-alias-bg-l2, rgba(127,127,127,.13)); font-weight: 640; }
 .dsf-md a { color: var(--dsw-alias-text-brand, #4a8fd8); text-decoration: none; border-bottom: 1px solid transparent; }
 .dsf-md a:hover { border-bottom-color: currentColor; }
-.dsf-compose { display: flex; flex-direction: column; gap: 5px; }
+.dsf-compose { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px dashed var(--dsw-alias-border-l2, rgba(127,127,127,.22)); margin-top: 2px; }
 .dsf-input { font: inherit; font-size: 12px; line-height: 1.5; width: 100%; box-sizing: border-box; resize: vertical; min-height: 52px; padding: 6px 7px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.35)); background: var(--dsw-alias-bg-l1, transparent); color: inherit; }
 .dsf-input:focus { outline: 1px solid var(--dsw-alias-text-brand, #4a8fd8); outline-offset: -1px; }
 .dsf-error { color: var(--dsw-alias-text-danger, #d26a6a); font-size: 11px; line-height: 1.5; }
@@ -991,7 +997,7 @@ window.__ModuleLoader__.load({
       const isUser = row.role === 'user'
       const rendered = useMemo(() => (isUser ? null : renderMarkdown(row.text)), [isUser, row.text])
       return h('div', { className: isUser ? 'dsf-turn dsf-turn-user' : 'dsf-turn' },
-        h('span', { className: 'dsf-turn-role' }, isUser ? '追问' : '回答'),
+        h('span', { className: 'dsf-turn-role' }, isUser ? '↗ 追问' : '● 回答'),
         isUser
           ? h('div', { className: 'dsf-turn-text' }, row.text)
           : h('div', { className: 'dsf-md' }, rendered),
