@@ -599,6 +599,9 @@ window.__ModuleLoader__.load({
 .dsf-turn-user .dsf-turn-text { opacity: 1; color: var(--dsw-alias-text-l1, inherit); }
 .dsf-turn:not(.dsf-turn-user) { padding: 1px 0 1px 9px; border-left: 2px solid var(--dsw-alias-border-l2, rgba(127,127,127,.3)); }
 .dsf-turn:not(.dsf-turn-user) .dsf-turn-role { color: var(--dsw-alias-text-success, #4caf7d); opacity: 1; font-weight: 600; }
+.dsf-live-status { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--dsw-alias-text-success, #4caf7d); margin-bottom: 6px; }
+.dsf-live-status .dsf-dot { background: var(--dsw-alias-text-success, #4caf7d); animation: dsf-pulse 1.1s ease-in-out infinite; }
+.dsf-live-anchor { height: 1px; }
 .dsf-md { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", system-ui, sans-serif; font-size: 12.5px; line-height: 1.72; letter-spacing: .005em; word-break: break-word; overflow-wrap: anywhere; }
 .dsf-md > * { margin: 0; }
 .dsf-md > * + * { margin-top: 7px; }
@@ -1005,6 +1008,8 @@ window.__ModuleLoader__.load({
     }
 
     function MarkCard({ mark, liveText, onAsk, onCancel, onDelete, onJump, onSaveNote }) {
+      const cardRef = useRef(null)
+      const liveRef = useRef(null)
       const [expanded, setExpanded] = useState(false)
       const [draft, setDraft] = useState('')
       const [busy, setBusy] = useState(false)
@@ -1013,6 +1018,24 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState(false)
       const running = mark.status === 'running'
       const stalled = mark.status === 'stalled'
+      const liveAnswer = liveText || mark.live || ''
+
+      // Keep the newest answer in view while tokens arrive, but only when the
+      // user is already near the bottom — never yank them out of old history.
+      useEffect(() => {
+        if (!running || !liveAnswer) return
+        const list = cardRef.current && cardRef.current.closest('.dsf-list')
+        if (!list) return
+        const distance = list.scrollHeight - list.scrollTop - list.clientHeight
+        if (distance > 120) return
+        const anchor = liveRef.current
+        if (anchor && typeof anchor.scrollIntoView === 'function') {
+          anchor.scrollIntoView({ block: 'end', behavior: 'instant' })
+        } else {
+          list.scrollTop = list.scrollHeight
+        }
+      }, [running, liveAnswer])
+
       const thread = Array.isArray(mark.thread) ? mark.thread : []
       let lastQuestion = ''
       for (let index = thread.length - 1; index >= 0; index -= 1) {
@@ -1065,7 +1088,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { className: 'dsf-card' },
+      return h('div', { className: 'dsf-card', ref: cardRef },
         h('div', { className: 'dsf-meta' },
           h('span', { className: mark.kind === 'question' ? 'dsf-badge dsf-badge-question' : 'dsf-badge dsf-badge-note' }, mark.kind === 'question' ? '追问' : '标记'),
           h('span', { className: statusClass(mark.status) }),
@@ -1125,9 +1148,16 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'dsf-thread' }, thread.map((row, index) => h(ThreadTurn, { key: `${mark.id}-${index}`, row })))
           : null,
         running
-          ? ((liveText || mark.live)
-              ? h('div', { className: 'dsf-thread' }, h(ThreadTurn, { row: { role: 'assistant', text: liveText || mark.live } }))
-              : null)
+          ? h('div', { className: 'dsf-thread' },
+              h('div', { className: 'dsf-live-status' },
+                h('span', { className: 'dsf-dot' }),
+                '回答中 · 实时生成',
+              ),
+              liveAnswer
+                ? h(ThreadTurn, { row: { role: 'assistant', text: liveAnswer } })
+                : h('div', { className: 'dsf-hint' }, '子会话正在思考…'),
+              h('div', { className: 'dsf-live-anchor', ref: liveRef }),
+            )
           : null,
         h('div', { className: 'dsf-compose' },
           h('textarea', {
