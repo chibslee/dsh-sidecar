@@ -1,6 +1,6 @@
 {
   "name": "dsh-sidecar",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "type": "module",
   "description": "Two right-sidebar tabs for one DSH session: ask a side question about any selected passage, and see every document the session produced.",
   "license": "MIT",
