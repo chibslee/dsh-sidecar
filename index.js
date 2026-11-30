@@ -225,25 +225,65 @@ function childIdOf(sessionId) {
   return `sidecar-${digest}`
 }
 
+/** Below this a copied output cap would truncate side answers instead of saving anything. */
+const MAX_TOKENS_FLOOR = 8192
+
 function childOptions(parent) {
   const base = parent && parent.options ? parent.options : {}
   const options = {}
-  for (const key of ['provider', 'model', 'reasoningEffort', 'maxTokens']) {
+  for (const key of ['provider', 'model', 'reasoningEffort']) {
     if (base[key] !== undefined) options[key] = base[key]
   }
+  // A tight cap set to keep a long main-session reply short would silently cut
+  // every side answer in half; a generous one is worth keeping.
+  if (typeof base.maxTokens === 'number' && base.maxTokens >= MAX_TOKENS_FLOOR) {
+    options.maxTokens = base.maxTokens
+  }
   return options
+}
+
+/**
+ * A child Session records its route once, at creation, and then replays that
+ * recorded selection for every later step. The main Session is free to switch
+ * provider or model between asks, so without this the side channel keeps
+ * answering on whatever route it happened to be born with — which is felt as
+ * "the sidecar's model is weaker". Re-record the child's selection to match the
+ * parent's live route before each child turn; DSH treats an equal selection as
+ * a no-op, so a steady route writes nothing.
+ */
+function syncRoute(agent, parent) {
+  try {
+    if (!agent || !agent.model) return
+    const wanted = childOptions(parent)
+    if (wanted.provider === undefined || wanted.model === undefined) return
+    const current = agent.model.current()
+    const sameRoute = current !== undefined
+      && current.provider === wanted.provider && current.model === wanted.model
+    const sameEffort = wanted.reasoningEffort === undefined
+      || (current !== undefined && current.reasoningEffort === wanted.reasoningEffort)
+    if (sameRoute && sameEffort) return
+    const selection = { provider: wanted.provider, model: wanted.model }
+    if (wanted.reasoningEffort !== undefined) selection.reasoningEffort = wanted.reasoningEffort
+    agent.model.select(selection)
+  } catch {
+    // An unrecordable route must not fail the answer itself; the old one still works.
+  }
 }
 
 /** One side-channel child per main Session, resumed instead of duplicated. */
 async function ensureChild(sessionId, parent) {
   const key = String(sessionId)
+  const header = parent && parent.session ? parent.session.header : undefined
+  const cwd = (header && typeof header.cwd === 'string' && header.cwd)
+    || (parent && parent.options && typeof parent.options.cwd === 'string' && parent.options.cwd)
+    || process.cwd()
   const cached = children.get(key)
   if (cached !== undefined && pluginCtx.agents.get(cached.childId) !== undefined) return cached
   const childId = childIdOf(key)
 
   const already = pluginCtx.agents.get(childId)
   if (already !== undefined) {
-    const record = { childId, agent: already }
+    const record = { childId, agent: already, cwd }
     children.set(key, record)
     return record
   }
@@ -251,19 +291,15 @@ async function ensureChild(sessionId, parent) {
   try {
     const handle = await pluginCtx.agents.resume({ resumeSessionId: childId, parentAgent: parent })
     handles.add(handle)
-    const record = { childId, agent: handle.agent, handle }
+    const record = { childId, agent: handle.agent, handle, cwd }
     children.set(key, record)
     return record
   } catch {
     // No previous child session: create one below.
   }
 
-  const header = parent && parent.session ? parent.session.header : undefined
   const parentDepth = Number(header && header.delegationDepth ? header.delegationDepth : 0)
   const preset = header && typeof header.agentPreset === 'string' ? header.agentPreset : ''
-  const cwd = (header && typeof header.cwd === 'string' && header.cwd)
-    || (parent && parent.options && typeof parent.options.cwd === 'string' ? parent.options.cwd : '')
-    || process.cwd()
   const meta = {
     cwd,
     parentSession: parent.id,
@@ -288,7 +324,7 @@ async function ensureChild(sessionId, parent) {
     setup,
   })
   handles.add(handle)
-  const record = { childId, agent: handle.agent, handle }
+  const record = { childId, agent: handle.agent, handle, cwd }
   children.set(key, record)
   return record
 }
@@ -298,9 +334,10 @@ async function ensureChild(sessionId, parent) {
  * version" or "that number" refers to. Render the newest turns of the main
  * conversation into the prompt; the child still cannot act on them.
  */
-const CONTEXT_FALLBACK_TURNS = 6
-const CONTEXT_TURN_CHARS = 2600
-const CONTEXT_CHAR_BUDGET = 14000
+const CONTEXT_FALLBACK_TURNS = 10
+const CONTEXT_TURN_CHARS = 6000
+const CONTEXT_CHAR_BUDGET = 40000
+const CONTEXT_NEIGHBOURS = 2
 const CONTEXT_TTL_MS = 20000
 const contextCache = new Map()
 
@@ -419,12 +456,13 @@ async function mainContext(sessionId, query) {
   const origin = locateQuote(rows, probe.quote)
   const turns = new Set()
   if (origin !== null) {
-    for (const turn of [origin.row.turn - 1, origin.row.turn, origin.row.turn + 1]) {
+    for (let offset = -CONTEXT_NEIGHBOURS; offset <= CONTEXT_NEIGHBOURS; offset += 1) {
+      const turn = origin.row.turn + offset
       if (byTurn.has(turn)) turns.add(turn)
     }
   }
   // Without a located passage fall back to the plain recent window.
-  for (const turn of [...byTurn.keys()].slice(-(origin === null ? CONTEXT_FALLBACK_TURNS : 2))) turns.add(turn)
+  for (const turn of [...byTurn.keys()].slice(-(origin === null ? CONTEXT_FALLBACK_TURNS : 3))) turns.add(turn)
   const ordered = [...turns].sort((a, b) => a - b)
   const lines = []
   for (const turn of ordered) {
@@ -442,7 +480,7 @@ async function mainContext(sessionId, query) {
     } else {
       replied = group.filter(row => row.role === 'assistant').slice(-3).map(row => row.text).join('\n')
     }
-    if (said !== '') lines.push('第 ' + turn + ' 轮 · 用户：' + clipText(said, 1400))
+    if (said !== '') lines.push('第 ' + turn + ' 轮 · 用户：' + clipText(said, 2600))
     if (replied !== '') lines.push('第 ' + turn + ' 轮 · 助手：' + clipText(replied, CONTEXT_TURN_CHARS))
   }
   return lines.length === 0 ? '' : clipText(lines.join('\n\n'), CONTEXT_CHAR_BUDGET)
@@ -451,36 +489,56 @@ async function mainContext(sessionId, query) {
 function contextBlock(context) {
   if (!context) return []
   return [
-    '【主对话上下文】以下是当前主对话最近几轮，只用来理解指代（"这个版本""刚才那个数字"指什么）。不要复述它，也不要据此继续推进主任务。',
+    '【主对话上下文】以下是当前主对话最近几轮，用来理解指代（"这个版本""刚才那个数字"指什么）。不要复述它。',
     '',
     context,
     '',
   ]
 }
 
-function firstPrompt(mark, question, context) {
+/**
+ * The child is a full agent, not a read-only answer box. Without saying so the
+ * model reads an empty workspace and a question mark, then answers like it has
+ * no hands — which is exactly the "capability feels limited" symptom. State the
+ * tools, the directory, and the fact that a concrete ask should be executed.
+ */
+function abilityBlock(env) {
+  const where = env && typeof env.cwd === 'string' && env.cwd !== '' ? env.cwd : '(unknown)'
+  return [
+    '【你的身份与能力】你是一个完整的 agent，不是只读问答框：你能用 bash、read、write、edit 等工具在工作目录里读写文件、运行命令、查看真实数据。',
+    '工作目录：' + where,
+    '如果这次追问是一个具体任务（改文件、跑脚本、查数据、验证一个数字），直接动手做完，然后说清楚改了哪些文件、命令是什么、输出是什么。不要只说"应该怎么改"，也不要说自己没有权限——只有工具真的报错时才说做不到，并把原始报错贴出来。',
+    '只回答这一个问题，不要顺手推进主任务的其他部分。',
+    '',
+  ]
+}
+
+function firstPrompt(mark, question, context, env) {
   const quote = mark.quote || '(nothing was selected)'
   const lines = [
-    '这是一次主对话之外的追问。只回答下面这个问题，不要继续推进主任务，也不要修改任何文件。',
+    '这是一次主对话之外的追问。只回答下面这个问题。',
     '',
+    ...abilityBlock(env),
     ...contextBlock(context),
     '【选中的原文】',
     quote,
   ]
   if (mark.prefix) lines.push('', '【选段所在消息的前文】', mark.prefix)
   if (mark.suffix) lines.push('', '【选段所在消息的后文】', mark.suffix)
-  lines.push('', '【我的问题】', question, '', '要求：先给结论，再给机制；不确定就说不确定；不要复述任务，400 字以内。')
+  lines.push('', '【我的问题】', question, '',
+    '回答要求：先给结论，再给机制；长度按问题本身来，简单问题几句话就够，具体任务要给完整结果；不确定就说不确定；不要复述任务。')
   return lines.join('\n')
 }
 
-function followupPrompt(question, context) {
+function followupPrompt(question, context, env) {
   return [
     '继续这次追问。',
     '',
+    ...abilityBlock(env),
     ...contextBlock(context),
     question,
     '',
-    '要求：先给结论，再给机制；不确定就说不确定，400 字以内。',
+    '回答要求：先给结论，再给机制；长度按问题本身来，具体任务要给完整结果；不确定就说不确定。',
   ].join('\n')
 }
 
@@ -563,6 +621,7 @@ async function runAsk(sessionId, markId, question, parent, ticket) {
   try {
     const child = await ensureChild(key, parent)
     ticket.agent = child.agent
+    syncRoute(child.agent, parent)
     if (ticket.canceled) {
       const fresh = await loadSession(key)
       const target = fresh.marks.find(row => row.id === markId)
@@ -579,7 +638,10 @@ async function runAsk(sessionId, markId, question, parent, ticket) {
     if (mark === undefined) return
     const firstQuestion = mark.thread.filter(row => row.role === 'user').length === 1
     const context = await mainContext(key, { quote: mark.quote, question })
-    const prompt = firstQuestion ? firstPrompt(mark, question, context) : followupPrompt(question, context)
+    const env = { cwd: child.cwd, sessionId: key }
+    const prompt = firstQuestion
+      ? firstPrompt(mark, question, context, env)
+      : followupPrompt(question, context, env)
     const entry = live.get(markId)
     if (entry === undefined) live.set(markId, { text: '', thinking: '', listeners: new Set() })
     else entry.text = ''
