@@ -595,6 +595,20 @@ window.__ModuleLoader__.load({
 .dsf-card { border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.24)); border-radius: 10px; padding: 10px 11px 9px; display: flex; flex-direction: column; gap: 7px; background: var(--dsw-alias-bg-l2, transparent); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .dsf-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; opacity: .72; }
 .dsf-badge { border-radius: 5px; padding: 0 5px; line-height: 17px; border: 1px solid currentColor; font-size: 10px; }
+.dsf-route {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-text-tertiary, #8f959e);
+  background: rgba(127, 127, 127, 0.10);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dsf-badge-note { color: var(--dsw-alias-text-brand, #4a8fd8); }
 .dsf-badge-question { color: var(--dsw-alias-text-warning, #d0a24a); }
 .dsf-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-border-l1, #999); flex: none; }
@@ -704,7 +718,22 @@ window.__ModuleLoader__.load({
       return 'dsf-dot'
     }
 
-    function statusLabel(status) {
+    /** Model shown on a question card: the side channel's route, stripped to its readable part. */
+function shortRoute(route) {
+  if (route === null || route === undefined || typeof route.model !== 'string' || route.model === '') return null
+  const model = route.model.includes('/') ? route.model.slice(route.model.lastIndexOf('/') + 1) : route.model
+  const effort = typeof route.reasoningEffort === 'string' && route.reasoningEffort !== '' ? ' · ' + route.reasoningEffort : ''
+  return model + effort
+}
+
+function fullRoute(route) {
+  if (route === null || route === undefined || typeof route.model !== 'string') return ''
+  const provider = typeof route.provider === 'string' ? route.provider + '/' : ''
+  const effort = typeof route.reasoningEffort === 'string' && route.reasoningEffort !== '' ? ' · ' + route.reasoningEffort : ''
+  return provider + route.model + effort
+}
+
+function statusLabel(status) {
       if (status === 'running') return '回答中'
       if (status === 'stalled') return '已中断'
       if (status === 'failed') return '失败'
@@ -1124,6 +1153,10 @@ window.__ModuleLoader__.load({
           statusLabel(mark.status) ? h('span', null, statusLabel(mark.status)) : null,
           Number.isFinite(ms) ? h('span', null, `${(ms / 1000).toFixed(1)}s`) : null,
           Number.isSafeInteger(mark.turn) ? h('span', null, `第 ${mark.turn + 1} 轮`) : null,
+          shortRoute(mark.route) === null ? null : h('span', {
+            className: 'dsf-route',
+            title: fullRoute(mark.route) + ' — 侧栏子会话跟随主会话的模型路由',
+          }, shortRoute(mark.route)),
           h('span', { style: { marginLeft: 'auto' } }, formatClock(mark.createdAt)),
         ),
         h('div', {

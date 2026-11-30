@@ -1020,6 +1020,16 @@ const endpoints = {
     mark.thread = mark.thread.slice(-MAX_THREAD)
     mark.status = 'running'
     mark.updatedAt = now()
+    // Record the route this answer will actually use, so the card can show
+    // whether the side channel is really following the main session.
+    const route = childOptions(parent)
+    mark.route = route.provider === undefined || route.model === undefined
+      ? null
+      : {
+        provider: route.provider,
+        model: route.model,
+        reasoningEffort: typeof route.reasoningEffort === 'string' ? route.reasoningEffort : null,
+      }
     await saveSession(sessionId, state)
 
     const ticket = makeTicket()
